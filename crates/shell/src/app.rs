@@ -1514,29 +1514,13 @@ impl App {
                 None
             } else if dyn_cfg.battery_saver.enabled && self.st.battery.is_some_and(|b| b.saver) {
                 Some(dyn_cfg.battery_saver.clone())
-            } else if dyn_cfg.switcher.enabled
-                && self
-                    .shown
-                    .panel
-                    .as_ref()
-                    .is_some_and(|p| p.monitor == m_id && p.what == What::Switcher)
-            {
+            } else if dyn_cfg.switcher.enabled && self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Switcher) {
                 Some(dyn_cfg.switcher.clone())
-            } else if dyn_cfg.start.enabled
-                && self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Start)
-            {
+            } else if dyn_cfg.start.enabled && self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Start) {
                 Some(dyn_cfg.start.clone())
-            } else if dyn_cfg.maximized.enabled
-                && self
-                    .st
-                    .wins
-                    .iter()
-                    .any(|w| !w.minimized && w.monitor == m_id && wins::maximized(w.hwnd))
-            {
+            } else if dyn_cfg.maximized.enabled && self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id && wins::maximized(w.hwnd)) {
                 Some(dyn_cfg.maximized.clone())
-            } else if dyn_cfg.visible.enabled
-                && self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id)
-            {
+            } else if dyn_cfg.visible.enabled && self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id) {
                 Some(dyn_cfg.visible.clone())
             } else {
                 Some(dyn_cfg.desktop.clone())

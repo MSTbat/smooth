@@ -21,7 +21,7 @@ use smooth_platform::wins::Landing;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
-use windows::Graphics::Effects::{CompositionEffectSourceParameter, IGraphicsEffectSource};
+use windows::Graphics::Effects::IGraphicsEffectSource;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
@@ -183,7 +183,7 @@ pub struct Overlay {
     /// What was out of sight goes to its new place unseen.
     unseen: bool,
     /// Something is full screen here, and the edge belongs to it.
-    kept_off: bool,
+    pub kept_off: bool,
     hide_at: Option<Instant>,
 }
 
@@ -364,6 +364,7 @@ impl Overlay {
     }
 
     fn paint_strip_bg(&self, c: &Compositor, st: &State, look: Option<&BarStateLook>, rect: Rect) -> Result<()> {
+        let k = self.scale;
         let size = Vector2 { X: rect.w, Y: rect.h };
         self.strip_bg.SetSize(size)?;
         self.strip_bg.SetOffset(Vector3 { X: rect.x, Y: rect.y, Z: 0.0 })?;
@@ -374,10 +375,10 @@ impl Overlay {
         }
 
         let (brush, tint) = match look {
-            None => (Self::solid_brush(c, Color::BLACK.alpha(0.0)), None),
+            None => (Self::solid_brush(c, Color::BLACK.alpha(0.0))?, None),
             Some(l) => match l.mode {
-                BarMode::Clear => (Self::solid_brush(c, Color::BLACK.alpha(0.0)), None),
-                BarMode::Opaque => (Self::solid_brush(c, l.color()), None),
+                BarMode::Clear => (Self::solid_brush(c, Color::BLACK.alpha(0.0))?, None),
+                BarMode::Opaque => (Self::solid_brush(c, l.color())?, None),
                 BarMode::Blur => (Self::host_backdrop_brush(c, 12.0 * k)?, None),
                 BarMode::Acrylic => {
                     let tint = Self::solid_brush(c, l.color().alpha(0.35))?;
@@ -396,15 +397,15 @@ impl Overlay {
     }
 
     fn solid_brush(c: &Compositor, color: Color) -> Result<CompositionBrush> {
-        c.CreateColorBrushWithColor(ui_color(color))
+        c.CreateColorBrushWithColor(ui_color(color))?.cast()
     }
     fn host_backdrop_brush(c: &Compositor, sigma: f32) -> Result<CompositionBrush> {
         if let Ok(behind) = c.CreateHostBackdropBrush() {
             let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-            let fx = Effect::blur(src.cast::<IGraphicsEffectSource>()?, sigma)?;
+            let fx = Effect::blur(src.cast::<IGraphicsEffectSource>()?, sigma);
             let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
             brush.SetSourceParameter(h!("behind"), &behind)?;
-            Ok(brush)
+            Ok(brush.cast()?)
         } else {
             Self::solid_brush(c, Color::BLACK.alpha(0.4))
         }
