@@ -172,8 +172,8 @@ impl List<'_, '_, '_> {
 }
 
 macro_rules! picks {
-    ($cur:expr, $a:ident . $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
-        &[$(($label, $cur == $val, Rc::new(|c: &mut Config| c.$a.$b = $val) as Change)),+]
+    ($cur:expr, $($field:ident).+; $($label:expr => $val:expr),+ $(,)?) => {
+        &[$(($label, $cur == $val, Rc::new(|c: &mut Config| c.$($field).+ = $val) as Change)),+]
     };
 }
 
