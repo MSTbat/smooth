@@ -363,7 +363,7 @@ impl Overlay {
         Ok(())
     }
 
-    fn paint_strip_bg(&self, c: &Compositor, st: &State, look: Option<&BarStateLook>, rect: Rect) -> Result<()> {
+    fn paint_strip_bg(&self, c: &Compositor, _st: &State, look: Option<&BarStateLook>, rect: Rect) -> Result<()> {
         let k = self.scale;
         let size = Vector2 { X: rect.w, Y: rect.h };
         self.strip_bg.SetSize(size)?;
