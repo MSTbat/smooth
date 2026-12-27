@@ -1346,7 +1346,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.dynamic.enabled, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1497,6 +1497,52 @@ impl App {
             self.close(false);
         }
         self.aside();
+        self.update_strip_bg();
+    }
+
+    /// Re-apply the dynamic bar background on every screen, per what is open right now.
+    fn update_strip_bg(&mut self) {
+        if !self.st.cfg.bar.dynamic.enabled {
+            return;
+        }
+        let dyn_cfg = &self.st.cfg.bar.dynamic;
+        for n in 0..self.screens.len() {
+            let s = &self.screens[n];
+            let m_id = s.m.id;
+            let kept_off = s.kept_off;
+            let active: Option<_> = if self.covered.contains(&m_id) || self.game || kept_off {
+                None
+            } else if dyn_cfg.battery_saver.enabled && self.st.battery.is_some_and(|b| b.saver) {
+                Some(dyn_cfg.battery_saver.clone())
+            } else if dyn_cfg.switcher.enabled
+                && self
+                    .shown
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.monitor == m_id && p.what == What::Switcher)
+            {
+                Some(dyn_cfg.switcher.clone())
+            } else if dyn_cfg.start.enabled
+                && self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Start)
+            {
+                Some(dyn_cfg.start.clone())
+            } else if dyn_cfg.maximized.enabled
+                && self
+                    .st
+                    .wins
+                    .iter()
+                    .any(|w| !w.minimized && w.monitor == m_id && wins::maximized(w.hwnd))
+            {
+                Some(dyn_cfg.maximized.clone())
+            } else if dyn_cfg.visible.enabled
+                && self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id)
+            {
+                Some(dyn_cfg.visible.clone())
+            } else {
+                Some(dyn_cfg.desktop.clone())
+            };
+            let _ = self.screens[n].set_strip_bg(&self.st, active.as_ref());
+        }
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -1535,6 +1581,7 @@ impl App {
                 self.after(Tick::Look, 400);
             }
         }
+        self.update_strip_bg();
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {

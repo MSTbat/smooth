@@ -285,6 +285,16 @@ fn rows(l: &mut List, p: Page) {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
+            l.section(tr("Dynamic background"));
+            l.toggle(tr("Dynamic background"), tr("A coloured or blurred strip behind the bar, depending on what is open"), cfg.bar.dynamic.enabled, |c| c.bar.dynamic.enabled ^= true);
+            if cfg.bar.dynamic.enabled {
+                l.pick(tr("Desktop"), "", picks!(cfg.bar.dynamic.desktop.mode, bar.dynamic.desktop.mode; tr("Clear") => BarMode::Clear, tr("Opaque") => BarMode::Opaque, tr("Blur") => BarMode::Blur, tr("Acrylic") => BarMode::Acrylic));
+                l.pick(tr("Visible window"), "", picks!(cfg.bar.dynamic.visible.mode, bar.dynamic.visible.mode; tr("Clear") => BarMode::Clear, tr("Opaque") => BarMode::Opaque, tr("Blur") => BarMode::Blur, tr("Acrylic") => BarMode::Acrylic));
+                l.pick(tr("Maximised window"), "", picks!(cfg.bar.dynamic.maximized.mode, bar.dynamic.maximized.mode; tr("Clear") => BarMode::Clear, tr("Opaque") => BarMode::Opaque, tr("Blur") => BarMode::Blur, tr("Acrylic") => BarMode::Acrylic));
+                l.pick(tr("Start opened"), "", picks!(cfg.bar.dynamic.start.mode, bar.dynamic.start.mode; tr("Clear") => BarMode::Clear, tr("Opaque") => BarMode::Opaque, tr("Blur") => BarMode::Blur, tr("Acrylic") => BarMode::Acrylic));
+                l.pick(tr("Task View opened"), "", picks!(cfg.bar.dynamic.switcher.mode, bar.dynamic.switcher.mode; tr("Clear") => BarMode::Clear, tr("Opaque") => BarMode::Opaque, tr("Blur") => BarMode::Blur, tr("Acrylic") => BarMode::Acrylic));
+                l.pick(tr("Battery saver"), "", picks!(cfg.bar.dynamic.battery_saver.mode, bar.dynamic.battery_saver.mode; tr("Clear") => BarMode::Clear, tr("Opaque") => BarMode::Opaque, tr("Blur") => BarMode::Blur, tr("Acrylic") => BarMode::Acrylic));
+            }
         }
         Page::Home => {
             l.section(tr("What the pill opens"));

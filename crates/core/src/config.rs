@@ -1,5 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
-use crate::color::Color;
+use crate::color::{Color, rgb};
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -56,6 +56,7 @@ choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(BarMode { Clear, Opaque, Blur, Acrylic });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -206,6 +207,65 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    pub dynamic: BarDynamic,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarStateLook {
+    pub enabled: bool,
+    pub mode: BarMode,
+    /// `#rrggbbaa` or `#rrggbb`.
+    pub color: String,
+}
+
+impl BarStateLook {
+    /// The parsed colour, falling back to transparent black. `#rrggbb` is fully opaque;
+    /// `#rrggbbaa` carries its own alpha.
+    pub fn color(&self) -> Color {
+        let h = self.color.trim().trim_start_matches('#');
+        if h.len() == 6 || h.len() == 8 {
+            if let Ok(rgb_) = u32::from_str_radix(&h[..6], 16) {
+                let mut c = rgb(rgb_);
+                if h.len() == 8 {
+                    if let Ok(a) = u8::from_str_radix(&h[6..8], 16) {
+                        c = c.alpha(a as f32 / 255.0);
+                    }
+                }
+                return c;
+            }
+        }
+        Color::BLACK.alpha(0.0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarDynamic {
+    pub enabled: bool,
+    pub desktop: BarStateLook,
+    pub visible: BarStateLook,
+    pub maximized: BarStateLook,
+    pub start: BarStateLook,
+    pub switcher: BarStateLook,
+    pub battery_saver: BarStateLook,
+    /// Optional 1px subtle border line at the bar edge when the mode is not Clear.
+    pub show_line: bool,
+}
+
+impl Default for BarDynamic {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            desktop: BarStateLook { enabled: true, mode: BarMode::Clear, color: "#00000000".into() },
+            visible: BarStateLook { enabled: false, mode: BarMode::Blur, color: "#00000066".into() },
+            maximized: BarStateLook { enabled: true, mode: BarMode::Opaque, color: "#000000ff".into() },
+            start: BarStateLook { enabled: false, mode: BarMode::Acrylic, color: "#00000099".into() },
+            switcher: BarStateLook { enabled: false, mode: BarMode::Acrylic, color: "#00000099".into() },
+            battery_saver: BarStateLook { enabled: false, mode: BarMode::Opaque, color: "#000000ff".into() },
+            show_line: false,
+        }
+    }
 }
 
 impl Bar {
@@ -356,6 +416,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            dynamic: BarDynamic::default(),
         }
     }
 }

@@ -6,10 +6,13 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
+use smooth_compose::effect::Effect;
+use smooth_compose::glass::ui_color;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::color::Color;
+use smooth_core::config::{BarMode, BarStateLook, Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -18,9 +21,11 @@ use smooth_platform::wins::Landing;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
+use windows::Graphics::Effects::{CompositionEffectSourceParameter, IGraphicsEffectSource};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
+use windows_numerics::{Vector2, Vector3};
 
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +154,11 @@ pub struct Overlay {
     thumbs_for: Vec<(isize, Rect)>,
     strip: Option<Strip>,
     strip_at: Option<Instant>,
+    /// The dynamic bar background behind everything on this screen.
+    strip_bg: SpriteVisual,
+    strip_tint: Option<SpriteVisual>,
+    /// Last applied `(mode, color, rect)` so unchanged looks are not repainted.
+    strip_bg_cache: Option<(BarMode, String, Rect)>,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -195,6 +205,12 @@ impl Overlay {
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
+        let strip_bg = c.CreateSpriteVisual()?;
+        let strip_tint = c.CreateSpriteVisual()?;
+        strip_bg.SetSize(Vector2::default())?;
+        strip_tint.SetSize(Vector2::default())?;
+        root.Children()?.InsertAtBottom(&strip_bg)?;
+        root.Children()?.InsertAtBottom(&strip_tint)?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
@@ -218,6 +234,9 @@ impl Overlay {
             thumbs_for: vec![],
             strip: None,
             strip_at: None,
+            strip_bg,
+            strip_tint: Some(strip_tint),
+            strip_bg_cache: None,
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -313,6 +332,82 @@ impl Overlay {
     pub fn forget_strip(&mut self) {
         self.strip = None;
         self.strip_at = None;
+    }
+
+    /// Paint the dynamic bar background behind everything on this screen, per the active look.
+    pub fn set_strip_bg(&mut self, st: &State, look: Option<&BarStateLook>) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let k = self.scale;
+        let height = (layout::STRIP * k).round();
+        let bottom = st.cfg.bar.edge == Edge::Bottom;
+        let y = if bottom { self.m.h as f32 - height } else { 0.0 };
+        let rect = rect(0.0, y, self.m.w as f32, height);
+
+        let mode = look.map(|l| l.mode).unwrap_or(BarMode::Clear);
+        let color = look.map(|l| l.color.clone()).unwrap_or_default();
+        let changed = match &self.strip_bg_cache {
+            None => true,
+            Some((m, c, r)) => *m != mode || c != &color || *r != rect,
+        };
+        if changed {
+            self.strip_bg_cache = Some((mode, color, rect));
+            self.paint_strip_bg(c, st, look, rect)?;
+        }
+
+        let visible = look.is_some() && self.side != Side::Gone && !self.kept_off;
+        self.strip_bg.SetIsVisible(look.is_some())?;
+        self.strip_bg.SetOpacity(if visible { 1.0 } else { 0.0 })?;
+        if let Some(t) = &self.strip_tint {
+            t.SetOpacity(if visible { 1.0 } else { 0.0 })?;
+        }
+        Ok(())
+    }
+
+    fn paint_strip_bg(&self, c: &Compositor, st: &State, look: Option<&BarStateLook>, rect: Rect) -> Result<()> {
+        let size = Vector2 { X: rect.w, Y: rect.h };
+        self.strip_bg.SetSize(size)?;
+        self.strip_bg.SetOffset(Vector3 { X: rect.x, Y: rect.y, Z: 0.0 })?;
+        if let Some(t) = &self.strip_tint {
+            t.SetSize(size)?;
+            t.SetOffset(Vector3 { X: rect.x, Y: rect.y, Z: 0.0 })?;
+            t.SetIsVisible(false)?;
+        }
+
+        let (brush, tint) = match look {
+            None => (Self::solid_brush(c, Color::BLACK.alpha(0.0)), None),
+            Some(l) => match l.mode {
+                BarMode::Clear => (Self::solid_brush(c, Color::BLACK.alpha(0.0)), None),
+                BarMode::Opaque => (Self::solid_brush(c, l.color()), None),
+                BarMode::Blur => (Self::host_backdrop_brush(c, 12.0 * k)?, None),
+                BarMode::Acrylic => {
+                    let tint = Self::solid_brush(c, l.color().alpha(0.35))?;
+                    (Self::host_backdrop_brush(c, 8.0 * k)?, Some(tint))
+                }
+            },
+        };
+        self.strip_bg.SetBrush(&brush)?;
+        if let Some(t) = &self.strip_tint {
+            if let Some(tb) = tint {
+                t.SetBrush(&tb)?;
+                t.SetIsVisible(true)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn solid_brush(c: &Compositor, color: Color) -> Result<CompositionBrush> {
+        c.CreateColorBrushWithColor(ui_color(color))
+    }
+    fn host_backdrop_brush(c: &Compositor, sigma: f32) -> Result<CompositionBrush> {
+        if let Ok(behind) = c.CreateHostBackdropBrush() {
+            let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+            let fx = Effect::blur(src.cast::<IGraphicsEffectSource>()?, sigma)?;
+            let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+            brush.SetSourceParameter(h!("behind"), &behind)?;
+            Ok(brush)
+        } else {
+            Self::solid_brush(c, Color::BLACK.alpha(0.4))
+        }
     }
 
     /// Bring everything on this screen in line with the state.
