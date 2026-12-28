@@ -129,9 +129,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 let act = Act::SetKeyboardLayout(hkl);
                 v.push(i(if chosen { g::CHECK } else { NONE }, &label, act));
             }
-            if v.is_empty() {
-                v.push(i(NONE, tr("No layouts found"), Act::None));
-            }
             v
         }
         Menu::Power => vec![
