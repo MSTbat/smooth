@@ -214,7 +214,7 @@ pub fn keyboard_layouts() -> Vec<(isize, String, String)> {
 pub fn set_keyboard_layout(window: isize, hkl: isize) {
     let h = if window == 0 || !exists(window) { foreground() } else { window };
     unsafe {
-        let _ = PostMessageW(hwnd(h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
+        let _ = PostMessageW(Some(hwnd(h)), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
     }
 }
 
