@@ -217,6 +217,8 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    /// A task of the jump list of the open app menu, by its place there.
+    Jump(usize),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -411,6 +413,8 @@ pub struct State {
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
+    /// The tasks of the jump list of the app menu that is open.
+    pub jumps: Vec<os::jumplist::JumpItem>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -496,6 +500,7 @@ impl State {
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
+            jumps: vec![],
             recent: vec![],
             timer: None,
             tab: Tab::Stash,

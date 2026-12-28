@@ -39,6 +39,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
+            if !st.jumps.is_empty() {
+                for (n, j) in st.jumps.iter().enumerate() {
+                    v.push(i(g::RIGHT, &j.title, Act::Jump(n)));
+                }
+                v.push(None);
+            }
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {

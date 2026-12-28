@@ -1833,6 +1833,11 @@ impl App {
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
         self.clear_tray_menu();
+        self.st.jumps.clear();
+        if let What::Menu(Menu::App(id)) = &what {
+            let tasks = jump_tasks(&self.st, id);
+            self.st.jumps = tasks;
+        }
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
@@ -2299,6 +2304,21 @@ pub fn start(run: Run) -> Result<()> {
 
 fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BANDS]) -> Option<[f32; os::audio::BANDS]> {
     (listening && playing).then_some(incoming)
+}
+
+/// The jump list of an app button: its own AppID, or else the program behind it.
+fn jump_tasks(st: &State, id: &str) -> Vec<os::jumplist::JumpItem> {
+    let (mut aumid, mut exe) = st.wins.iter().find(|w| st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| (w.aumid.clone(), w.exe.clone())).unwrap_or_default();
+    if aumid.is_empty() && !id.contains(":\\") && !id.ends_with(".lnk") {
+        aumid = id.to_string();
+    }
+    if exe.is_empty() {
+        exe = st.app(id).map(|a| a.target.clone()).unwrap_or_default();
+    }
+    if exe.is_empty() && id.contains(":\\") && !id.ends_with(".lnk") {
+        exe = id.to_string();
+    }
+    os::jumplist::tasks(&aumid, &exe)
 }
 
 #[cfg(test)]
