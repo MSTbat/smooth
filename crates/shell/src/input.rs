@@ -3,7 +3,7 @@ use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
-use crate::surface::{Place, Poke};
+use crate::surface::{Place, Poke, STEP};
 use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
@@ -41,6 +41,22 @@ pub enum Grab {
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
+}
+
+/// What a dragged item is resting on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DragAct {
+    App(String),
+    Window(isize),
+    Windows(String),
+}
+
+/// An app button under a dragged item, waiting for the hover to count.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DragHover {
+    pub monitor: isize,
+    pub from: Rect,
+    pub act: DragAct,
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -1236,17 +1252,105 @@ impl App {
                 self.last = (sx, sy);
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
-                let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
-                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
-                        self.open_soft(What::Home, m, r);
+                let hit = self.screens[n].hit(&self.st, x, y);
+                let on_pill = matches!(hit, Some((Slot::Bar(Island::Pill), _)));
+                if on_pill {
+                    self.stop_drag_hover();
+                    if self.shown.panel.is_none() && self.st.cfg.home.stash {
+                        (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+                        if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
+                            self.open_soft(What::Home, m, r);
+                        }
                     }
+                } else {
+                    self.drag_over_app(n, hit);
                 }
                 self.cancel(Tick::Unhover);
             }
-            None => self.after(Tick::Unhover, 350),
+            None => {
+                self.stop_drag_hover();
+                self.after(Tick::Unhover, 350);
+            }
         }
+    }
+    /// A dragged item is over an app button: start the hover countdown, or keep it as it is.
+    fn drag_over_app(&mut self, n: usize, hit: Option<(Slot, Option<Place>)>) {
+        let target = match hit {
+            Some((Slot::Bar(Island::Apps), Some(place))) => self.drag_target(n, place),
+            _ => None,
+        };
+        if target.as_ref().is_some_and(|t| self.preview_open_for(t)) {
+            self.cancel(Tick::DragHover);
+            self.drag_hover = None;
+            return;
+        }
+        if target.is_some() && self.drag_hover == target {
+            return;
+        }
+        self.cancel(Tick::DragHover);
+        let had_preview = self.soft && matches!(self.panel(), Some(What::Windows(_)));
+        if had_preview {
+            self.close(false);
+        }
+        match target {
+            Some(_) if self.shown.panel.is_none() => {
+                self.drag_hover = target;
+                self.after(Tick::DragHover, 450);
+            }
+            _ => self.drag_hover = None,
+        }
+    }
+    fn drag_target(&self, n: usize, place: Place) -> Option<DragHover> {
+        let (spot, r) = self.screens[n].spot(Slot::Bar(Island::Apps), place)?;
+        let act = match &spot.act {
+            Act::App(id) => DragAct::App(id.clone()),
+            Act::Window(h) => DragAct::Window(*h),
+            Act::Windows(id) => DragAct::Windows(id.clone()),
+            _ => return None,
+        };
+        Some(DragHover { monitor: self.screens[n].m.id, from: r, act })
+    }
+    fn preview_open_for(&self, t: &DragHover) -> bool {
+        let id = match &t.act {
+            DragAct::App(id) | DragAct::Windows(id) => id,
+            DragAct::Window(_) => return false,
+        };
+        self.soft && matches!(self.panel(), Some(What::Windows(open)) if open == id)
+    }
+    fn stop_drag_hover(&mut self) {
+        self.cancel(Tick::DragHover);
+        self.drag_hover = None;
+        if self.soft && matches!(self.panel(), Some(What::Windows(_))) {
+            self.close(false);
+        }
+    }
+    /// The dragged item has rested on an app button: bring the app back, or show its windows.
+    pub fn drop_hover(&mut self) {
+        let Some(d) = self.drag_hover.take() else { return };
+        if self.shown.panel.is_some() {
+            return;
+        }
+        match &d.act {
+            DragAct::App(id) => {
+                let w: Vec<isize> = self.st.windows_on(id, d.monitor).iter().map(|w| w.hwnd).collect();
+                match w.as_slice() {
+                    [] => {}
+                    [h] => {
+                        self.poke(id, Poke::Hop(STEP));
+                        wins::activate(*h);
+                    }
+                    _ => self.open_soft(What::Windows(id.clone()), d.monitor, d.from),
+                }
+            }
+            DragAct::Window(h) => {
+                if let Some(id) = self.st.owner.get(h).cloned() {
+                    self.poke(&id, Poke::Hop(STEP));
+                }
+                wins::activate(*h);
+            }
+            DragAct::Windows(id) => self.open_soft(What::Windows(id.clone()), d.monitor, d.from),
+        }
+        self.drag_hover = Some(d);
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;

@@ -159,6 +159,8 @@ pub struct Overlay {
     strip_tint: Option<SpriteVisual>,
     /// Last applied `(mode, color, rect)` so unchanged looks are not repainted.
     strip_bg_cache: Option<(BarMode, String, Rect)>,
+    /// Whether the bar strip takes the place of the islands' own glass.
+    unified: bool,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -237,6 +239,7 @@ impl Overlay {
             strip_bg,
             strip_tint: Some(strip_tint),
             strip_bg_cache: None,
+            unified: false,
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -353,6 +356,14 @@ impl Overlay {
             self.strip_bg_cache = Some((mode, color, rect));
             self.paint_strip_bg(c, st, look, rect)?;
         }
+        let unified = look.is_some_and(|l| l.mode != BarMode::Clear);
+        if std::mem::replace(&mut self.unified, unified) != unified {
+            for (_, s) in &self.bar {
+                if matches!(s.what, What::Island(_)) {
+                    let _ = s.glass.unify(unified);
+                }
+            }
+        }
 
         let visible = look.is_some() && self.side != Side::Gone && !self.kept_off;
         self.strip_bg.SetIsVisible(look.is_some())?;
@@ -461,6 +472,7 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    let _ = s.glass.unify(self.unified && matches!(s.what, What::Island(_)));
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -476,6 +488,7 @@ impl Overlay {
                 }
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let _ = s.glass.unify(self.unified && matches!(s.what, What::Island(_)));
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {

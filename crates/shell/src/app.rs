@@ -48,6 +48,8 @@ pub enum Tick {
     Tip,
     /// The pointer left a preview.
     Unhover,
+    /// A dragged item has rested on an app button long enough.
+    DragHover,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -175,6 +177,8 @@ pub struct App {
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
+    /// The app button a dragged item is resting on.
+    pub drag_hover: Option<crate::input::DragHover>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
     /// Cursor position when the switcher opened; hover selection waits until it moves.
@@ -294,6 +298,7 @@ impl App {
             agents_at: None,
             hover: None,
             pointer: None,
+            drag_hover: None,
             last: (0, 0),
             switch_cursor: None,
             key_used: false,
@@ -617,6 +622,7 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::DragHover => self.drop_hover(),
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
@@ -1503,6 +1509,9 @@ impl App {
     /// Re-apply the dynamic bar background on every screen, per what is open right now.
     fn update_strip_bg(&mut self) {
         if !self.st.cfg.bar.dynamic.enabled {
+            for s in &mut self.screens {
+                let _ = s.set_strip_bg(&self.st, None);
+            }
             return;
         }
         let dyn_cfg = &self.st.cfg.bar.dynamic;
