@@ -58,7 +58,8 @@ impl App {
                 } else {
                     // Home opens above the bubble it was clicked from; otherwise from its owner island.
                     // The Start button in the apps island opens the menu above itself, not out of the pill.
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Start | What::Home)).then_some(at.from);
+                    let from =
+                        (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Start | What::Home)).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
