@@ -892,7 +892,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
+        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what, None).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -1112,7 +1112,7 @@ impl App {
                     wins::activate(h);
                 }
             }
-            /// Win+Space: open the language switcher, or cycle to the next layout while it is open.
+            // Win+Space: open the language switcher, or cycle to the next layout while it is open.
             Key::Lang => {
                 let here = self.here();
                 let monitor = self.screen(here).map_or(0, |s| s.m.id);
@@ -1123,7 +1123,7 @@ impl App {
                     self.open_menu(What::Menu(Menu::KeyboardLanguages), monitor, from.cx(), from.bottom());
                 }
             }
-            /// Release of Win after Win+Space: apply the chosen layout and close the switcher.
+            // Release of Win after Win+Space: apply the chosen layout and close the switcher.
             Key::LangDone => {
                 if let Some((w, slot, p)) = self.focus.filter(|(_, s, _)| *s == Slot::Menu) {
                     if let Some(n) = self.index(w) {
@@ -1318,10 +1318,10 @@ impl App {
     /// hit-tested too, so a dragged file can land on a specific window card.
     fn drag_hit(&self, n: usize, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let hit = self.screens[n].hit(&self.st, x, y);
-        if hit.is_some() || !self.panel().is_some_and(|p| matches!(p.what, What::Windows(_))) {
+        if hit.is_some() || !self.panel().is_some_and(|p| matches!(p, What::Windows(_))) {
             return hit;
         }
-        let pop = self.screens[n].pop.as_ref()?;
+        let pop = self.screens[n].surface(Slot::Pop)?;
         let r = pop.rect;
         if r.contains(x, y) {
             pop.page.hit(x - r.x, y - r.y).map(|p| (Slot::Pop, Some(p)))
@@ -1331,7 +1331,7 @@ impl App {
     }
     /// The vertical corridor between the apps island and its open window preview, in interface units.
     fn drag_bridge(&self, n: usize) -> Option<Rect> {
-        let pop = self.screens[n].pop.as_ref()?;
+        let pop = self.screens[n].surface(Slot::Pop)?;
         let apps = self.screens[n].island(Island::Apps)?;
         let (top, bottom) = if pop.rect.cy() < apps.cy() { (pop.rect.bottom(), apps.y) } else { (apps.bottom(), pop.rect.y) };
         let (top, bottom) = (top.min(bottom), top.max(bottom));
