@@ -826,7 +826,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         assert_eq!(media_tint(&st), None);
         st.cfg.look.album_colour = true;
-        let tint = Color::rgb(0xff0000);
+        let tint = smooth_core::color::rgb(0xff0000);
         st.cover = Some((Arc::new(Pixels { w: 1, h: 1, bgra: vec![255, 0, 0, 255] }), Bitmap::new(1, 1, vec![255, 0, 0, 255]), Some(tint)));
         assert_eq!(media_tint(&st), Some(tint));
         assert_eq!(music_color(&st), tint);
