@@ -180,8 +180,8 @@ pub fn foreground() -> isize {
 }
 
 /// The keyboard language of the window that owns the foreground thread ("EN", "FA", …).
-pub fn keyboard_lang(hwnd: isize) -> String {
-    let h = if hwnd == 0 { foreground() } else { hwnd };
+pub fn keyboard_lang(window: isize) -> String {
+    let h = if window == 0 { foreground() } else { window };
     let tid = if h != 0 && exists(h) { unsafe { GetWindowThreadProcessId(hwnd(h), None) } } else { 0 };
     let hkl = if tid != 0 { unsafe { GetKeyboardLayout(tid) } } else { unsafe { GetKeyboardLayout(0) } };
     let hkl = if hkl.0.is_null() { unsafe { GetKeyboardLayout(0) } } else { hkl };
@@ -211,8 +211,8 @@ pub fn keyboard_layouts() -> Vec<(isize, String, String)> {
 }
 
 /// Switch the foreground window to `hkl`.
-pub fn set_keyboard_layout(hwnd: isize, hkl: isize) {
-    let h = if hwnd == 0 || !exists(hwnd) { foreground() } else { hwnd };
+pub fn set_keyboard_layout(window: isize, hkl: isize) {
+    let h = if window == 0 || !exists(window) { foreground() } else { window };
     unsafe {
         let _ = PostMessageW(hwnd(h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
     }

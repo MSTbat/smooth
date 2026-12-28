@@ -1356,7 +1356,6 @@ impl App {
                     }
                     _ => self.open_soft(What::Windows(id.clone()), d.monitor, d.from),
                 }
-                self.drag_hover = Some(d);
             }
             DragAct::Window(h) => {
                 // A preview thumbnail was hovered long enough: bring that exact window forward
@@ -1366,15 +1365,16 @@ impl App {
                 }
                 wins::activate(*h);
                 self.close(false);
+                return;
             }
             DragAct::Windows(id) => {
                 if self.shown.panel.is_some() {
                     return;
                 }
                 self.open_soft(What::Windows(id.clone()), d.monitor, d.from);
-                self.drag_hover = Some(d);
             }
         }
+        self.drag_hover = Some(d);
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;

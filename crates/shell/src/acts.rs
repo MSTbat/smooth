@@ -383,7 +383,7 @@ impl App {
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::SetKeyboardLayout(hkl) => {
-                wins::set_keyboard_layout(self.st.active, *hkl);
+                wins::set_keyboard_layout(self.st.active, hkl);
             }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
