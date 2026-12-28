@@ -555,6 +555,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.st.kbd_lang = wins::keyboard_lang(0);
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -990,6 +991,12 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                let lang = wins::keyboard_lang(0);
+                if lang != self.st.kbd_lang {
+                    self.st.kbd_lang = lang;
+                    self.dirty |= topic::CLOCK;
+                }
+                self.update_strip_bg();
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
@@ -1515,21 +1522,23 @@ impl App {
             return;
         }
         let dyn_cfg = &self.st.cfg.bar.dynamic;
+        // A native Windows Start menu, Search, or Task View counts like Smooth's own Start.
+        let native_shell = wins::shell_overlay(wins::foreground()) && self.shown.panel.is_none();
         for n in 0..self.screens.len() {
             let s = &self.screens[n];
             let m_id = s.m.id;
             let kept_off = s.kept_off;
             let active: Option<_> = if self.covered.contains(&m_id) || self.game || kept_off {
                 None
-            } else if dyn_cfg.battery_saver.enabled && self.st.battery.is_some_and(|b| b.saver) {
+            } else if self.st.battery.is_some_and(|b| b.saver) {
                 Some(dyn_cfg.battery_saver.clone())
-            } else if dyn_cfg.switcher.enabled && self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Switcher) {
+            } else if self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Switcher) {
                 Some(dyn_cfg.switcher.clone())
-            } else if dyn_cfg.start.enabled && self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Start) {
+            } else if self.shown.panel.as_ref().is_some_and(|p| p.monitor == m_id && p.what == What::Start) || native_shell {
                 Some(dyn_cfg.start.clone())
-            } else if dyn_cfg.maximized.enabled && self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id && wins::maximized(w.hwnd)) {
+            } else if self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id && wins::maximized(w.hwnd)) {
                 Some(dyn_cfg.maximized.clone())
-            } else if dyn_cfg.visible.enabled && self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id) {
+            } else if self.st.wins.iter().any(|w| !w.minimized && w.monitor == m_id) {
                 Some(dyn_cfg.visible.clone())
             } else {
                 Some(dyn_cfg.desktop.clone())

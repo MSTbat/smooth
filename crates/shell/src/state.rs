@@ -66,8 +66,10 @@ pub enum Menu {
     File(String),
     Bar,
     Power,
-    /// The languages to choose from.
+    /// The languages to choose from (system UI language).
     Language,
+    /// The installed keyboard layouts, for switching the input language.
+    KeyboardLanguages,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -226,6 +228,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    /// Switch the keyboard layout of the foreground window.
+    SetKeyboardLayout(isize),
     Autostart(bool),
     Claude(Claude),
     /// Ask for a new version now.
@@ -392,6 +396,8 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// The keyboard language of the foreground window ("EN", "FA", …).
+    pub kbd_lang: String,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
@@ -482,6 +488,7 @@ impl State {
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            kbd_lang: String::new(),
             toast: None,
             code: None,
             shot: None,

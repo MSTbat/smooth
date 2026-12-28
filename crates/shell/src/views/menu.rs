@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
+use smooth_platform::wins;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
@@ -117,6 +118,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             };
             let mut v = vec![line(smooth_core::i18n::AUTO, tr("Auto"))];
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
+            v
+        }
+        Menu::KeyboardLanguages => {
+            let active = &st.kbd_lang;
+            let mut v = vec![];
+            for (hkl, short, name) in wins::keyboard_layouts() {
+                let chosen = short == *active;
+                let label = format!("{}  {}", short, name);
+                let act = Act::SetKeyboardLayout(hkl);
+                v.push(i(if chosen { g::CHECK } else { NONE }, &label, act));
+            }
+            if v.is_empty() {
+                v.push(i(NONE, tr("No layouts found"), Act::None));
+            }
             v
         }
         Menu::Power => vec![

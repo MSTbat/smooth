@@ -260,9 +260,9 @@ impl Default for BarDynamic {
             desktop: BarStateLook { enabled: true, mode: BarMode::Clear, color: "#00000000".into() },
             visible: BarStateLook { enabled: true, mode: BarMode::Blur, color: "#00000055".into() },
             maximized: BarStateLook { enabled: true, mode: BarMode::Acrylic, color: "#141414cc".into() },
-            start: BarStateLook { enabled: false, mode: BarMode::Acrylic, color: "#141414aa".into() },
-            switcher: BarStateLook { enabled: false, mode: BarMode::Acrylic, color: "#141414aa".into() },
-            battery_saver: BarStateLook { enabled: false, mode: BarMode::Opaque, color: "#121212ff".into() },
+            start: BarStateLook { enabled: true, mode: BarMode::Acrylic, color: "#141414aa".into() },
+            switcher: BarStateLook { enabled: true, mode: BarMode::Acrylic, color: "#141414aa".into() },
+            battery_saver: BarStateLook { enabled: true, mode: BarMode::Opaque, color: "#121212ff".into() },
             show_line: false,
         }
     }

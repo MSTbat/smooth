@@ -103,7 +103,6 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
-    unified: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -180,7 +179,6 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
-            unified: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -331,15 +329,10 @@ impl Glass {
     pub fn visible(&self) -> bool {
         self.visible.get()
     }
-    /// Sit on the unified bar strip: drop the own shadow, rim and fill, keeping only the content.
-    pub fn unify(&self, on: bool) -> Result<()> {
-        if self.unified.replace(on) == on {
-            return Ok(());
-        }
-        for v in [&self.shadow, &self.backdrop, &self.tint] {
-            v.SetIsVisible(!on)?;
-        }
-        self.rim.SetIsVisible(!on)
+    /// Sit on the unified bar strip. Every bubble keeps its own shadow, rim and fill in every mode
+    /// so it stays crisp and polished over the strip; only the glass blends with what is behind.
+    pub fn unify(&self, _on: bool) -> Result<()> {
+        Ok(())
     }
     pub fn show(&self) -> Result<()> {
         self.visible.set(true);

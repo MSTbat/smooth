@@ -157,6 +157,8 @@ pub struct Overlay {
     /// The dynamic bar background behind everything on this screen.
     strip_bg: SpriteVisual,
     strip_tint: Option<SpriteVisual>,
+    /// The crisp 1px hairline at the strip's top edge.
+    strip_line: Option<SpriteVisual>,
     /// Last applied `(mode, color, rect)` so unchanged looks are not repainted.
     strip_bg_cache: Option<(BarMode, String, Rect)>,
     /// Whether the bar strip takes the place of the islands' own glass.
@@ -209,10 +211,13 @@ impl Overlay {
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         let strip_bg = c.CreateSpriteVisual()?;
         let strip_tint = c.CreateSpriteVisual()?;
+        let strip_line = c.CreateSpriteVisual()?;
         strip_bg.SetSize(Vector2::default())?;
         strip_tint.SetSize(Vector2::default())?;
-        root.Children()?.InsertAtBottom(&strip_bg)?;
-        root.Children()?.InsertAtBottom(&strip_tint)?;
+        strip_line.SetSize(Vector2::default())?;
+        root.Children()?.InsertAtTop(&strip_bg)?;
+        root.Children()?.InsertAtTop(&strip_tint)?;
+        root.Children()?.InsertAtTop(&strip_line)?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
@@ -238,6 +243,7 @@ impl Overlay {
             strip_at: None,
             strip_bg,
             strip_tint: Some(strip_tint),
+            strip_line: Some(strip_line),
             strip_bg_cache: None,
             unified: false,
             bar: vec![],
@@ -299,6 +305,8 @@ impl Overlay {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
+        // The strip's colours depend on the dark/light look, so repaint it next time.
+        self.strip_bg_cache = None;
         Ok(())
     }
 
@@ -371,10 +379,22 @@ impl Overlay {
         if let Some(t) = &self.strip_tint {
             t.SetOpacity(if visible { 1.0 } else { 0.0 })?;
         }
+        if let Some(l) = &self.strip_line {
+            l.SetOpacity(if visible { 1.0 } else { 0.0 })?;
+        }
         Ok(())
     }
 
-    fn paint_strip_bg(&self, c: &Compositor, _st: &State, look: Option<&BarStateLook>, rect: Rect) -> Result<()> {
+    /// A crisp 1px hairline colour for the strip's top edge.
+    fn hairline(st: &State) -> Color {
+        if st.pal.dark {
+            Color::WHITE.alpha(0.10)
+        } else {
+            Color::BLACK.alpha(0.09)
+        }
+    }
+
+    fn paint_strip_bg(&self, c: &Compositor, st: &State, look: Option<&BarStateLook>, rect: Rect) -> Result<()> {
         let k = self.scale;
         let size = Vector2 { X: rect.w, Y: rect.h };
         self.strip_bg.SetSize(size)?;
@@ -384,24 +404,53 @@ impl Overlay {
             t.SetOffset(Vector3 { X: rect.x, Y: rect.y, Z: 0.0 })?;
             t.SetIsVisible(false)?;
         }
+        if let Some(l) = &self.strip_line {
+            l.SetSize(Vector2 { X: rect.w, Y: (1.0 * k).round() })?;
+            l.SetOffset(Vector3 { X: rect.x, Y: rect.y, Z: 0.0 })?;
+            l.SetIsVisible(false)?;
+        }
 
-        let (brush, tint) = match look {
-            None => (Self::solid_brush(c, Color::BLACK.alpha(0.0))?, None),
-            Some(l) => match l.mode {
-                BarMode::Clear => (Self::solid_brush(c, Color::BLACK.alpha(0.0))?, None),
-                BarMode::Opaque => (Self::solid_brush(c, l.color())?, None),
-                BarMode::Blur => (Self::host_backdrop_brush(c, 12.0 * k)?, None),
-                BarMode::Acrylic => {
-                    let tint = Self::solid_brush(c, l.color().alpha(0.35))?;
-                    (Self::host_backdrop_brush(c, 8.0 * k)?, Some(tint))
-                }
-            },
+        let dark = st.pal.dark;
+        let col = |hex: &str| Color::parse(hex).unwrap_or(Color::BLACK);
+        let line = Self::solid_brush(c, Self::hairline(st))?;
+        let (brush, tint, show_line): (CompositionBrush, Option<CompositionBrush>, bool) = match look.map(|l| l.mode) {
+            Some(BarMode::Opaque) => {
+                let top = if dark { col("#222227") } else { col("#eaeae9") };
+                let bottom = if dark { col("#141418") } else { col("#e6e6ea") };
+                let grad = c.CreateLinearGradientBrush()?;
+                grad.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+                grad.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+                grad.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(top))?)?;
+                grad.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(bottom))?)?;
+                (grad.cast()?, None, true)
+            }
+            Some(BarMode::Blur) => {
+                let veil = if dark { col("#121216").alpha(0.50) } else { col("#f4f4f8").alpha(0.50) };
+                (Self::host_backdrop_brush(c, 16.0 * k)?, Some(Self::solid_brush(c, veil)?), true)
+            }
+            Some(BarMode::Acrylic) => {
+                let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+                let blur = Effect::blur(src.cast::<IGraphicsEffectSource>()?, 28.0 * k);
+                let fx = Effect::saturation(blur.cast::<IGraphicsEffectSource>()?, 1.45);
+                let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                let behind = c.CreateHostBackdropBrush()?;
+                brush.SetSourceParameter(h!("behind"), &behind)?;
+                let veil = if dark { col("#18181d").alpha(0.72) } else { col("#f2f2f6").alpha(0.76) };
+                (brush.cast()?, Some(Self::solid_brush(c, veil)?), true)
+            }
+            _ => (Self::solid_brush(c, Color::BLACK.alpha(0.0))?, None, false),
         };
         self.strip_bg.SetBrush(&brush)?;
         if let Some(t) = &self.strip_tint {
             if let Some(tb) = tint {
                 t.SetBrush(&tb)?;
                 t.SetIsVisible(true)?;
+            }
+        }
+        if let Some(l) = &self.strip_line {
+            if show_line {
+                l.SetBrush(&line)?;
+                l.SetIsVisible(true)?;
             }
         }
         Ok(())

@@ -316,6 +316,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
+            let lang = st.kbd_lang.clone();
+            if !lang.is_empty() {
+                chunk(f, tr("Keyboard"), lang.clone(), Act::Open(What::Menu(Menu::KeyboardLanguages)), &mut |f| {
+                    f.sized(&lang, "EN", 12.5, 600, c.text);
+                });
+            }
             f.gap(6.0);
             return;
         }

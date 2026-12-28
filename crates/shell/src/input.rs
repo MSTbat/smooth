@@ -1273,12 +1273,24 @@ impl App {
             }
         }
     }
-    /// A dragged item is over an app button: start the hover countdown, or keep it as it is.
+    /// A dragged item is over an app button, or over a window thumbnail inside an open
+    /// `What::Windows` popover (`Slot::Pop` / `Slot::Sheet`): start the hover countdown.
     fn drag_over_app(&mut self, n: usize, hit: Option<(Slot, Option<Place>)>) {
+        let m_id = self.screens[n].m.id;
         let target = match hit {
             Some((Slot::Bar(Island::Apps), Some(place))) => self.drag_target(n, place),
+            Some((slot, Some(place))) if matches!(slot, Slot::Pop | Slot::Sheet) => {
+                self.screens[n].spot(slot, place).and_then(|(s, r)| {
+                    let act = match &s.act {
+                        Act::Window(h) => DragAct::Window(*h),
+                        _ => return None,
+                    };
+                    Some(DragHover { monitor: m_id, from: r, act })
+                })
+            }
             _ => None,
         };
+        let is_window = matches!(target, Some(DragHover { act: DragAct::Window(_), .. }));
         if target.as_ref().is_some_and(|t| self.preview_open_for(t)) {
             self.cancel(Tick::DragHover);
             self.drag_hover = None;
@@ -1289,13 +1301,18 @@ impl App {
         }
         self.cancel(Tick::DragHover);
         let had_preview = self.soft && matches!(self.panel(), Some(What::Windows(_)));
-        if had_preview {
-            self.close(false);
+        // Crossing from the app icon onto its preview popover must not close the popover.
+        if had_preview && !is_window && target.is_none() {
+            let in_gap = self.screens[n].nest(&self.st).is_some_and(|r| r.contains(self.last.0 as f32, self.last.1 as f32));
+            if !in_gap {
+                self.close(false);
+            }
         }
+        let delay = if is_window { 380 } else { 450 };
         match target {
-            Some(_) if self.shown.panel.is_none() => {
+            Some(_) => {
                 self.drag_hover = target;
-                self.after(Tick::DragHover, 450);
+                self.after(Tick::DragHover, delay);
             }
             _ => self.drag_hover = None,
         }
@@ -1327,11 +1344,11 @@ impl App {
     /// The dragged item has rested on an app button: bring the app back, or show its windows.
     pub fn drop_hover(&mut self) {
         let Some(d) = self.drag_hover.take() else { return };
-        if self.shown.panel.is_some() {
-            return;
-        }
         match &d.act {
             DragAct::App(id) => {
+                if self.shown.panel.is_some() {
+                    return;
+                }
                 let w: Vec<isize> = self.st.windows_on(id, d.monitor).iter().map(|w| w.hwnd).collect();
                 match w.as_slice() {
                     [] => {}
@@ -1341,19 +1358,30 @@ impl App {
                     }
                     _ => self.open_soft(What::Windows(id.clone()), d.monitor, d.from),
                 }
+                self.drag_hover = Some(d);
             }
             DragAct::Window(h) => {
+                // A preview thumbnail was hovered long enough: bring that exact window forward
+                // and close the popover so the dragged file drops into it.
                 if let Some(id) = self.st.owner.get(h).cloned() {
                     self.poke(&id, Poke::Hop(STEP));
                 }
                 wins::activate(*h);
+                self.close(false);
             }
-            DragAct::Windows(id) => self.open_soft(What::Windows(id.clone()), d.monitor, d.from),
+            DragAct::Windows(id) => {
+                if self.shown.panel.is_some() {
+                    return;
+                }
+                self.open_soft(What::Windows(id.clone()), d.monitor, d.from);
+                self.drag_hover = Some(d);
+            }
         }
-        self.drag_hover = Some(d);
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
+        self.cancel(Tick::DragHover);
+        self.drag_hover = None;
         if !files.is_empty() {
             self.keep(StashKind::Files(files));
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {

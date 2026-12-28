@@ -15,8 +15,10 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME, LOCALE_SLOCALIZEDDISPLAYNAME};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
@@ -176,6 +178,54 @@ pub fn icon(h: isize) -> Option<Pixels> {
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }
+
+/// The keyboard language of the window that owns the foreground thread ("EN", "FA", …).
+pub fn keyboard_lang(hwnd: isize) -> String {
+    let hwnd = if hwnd == 0 { foreground() } else { hwnd };
+    let tid = if hwnd != 0 && exists(hwnd) { unsafe { GetWindowThreadProcessId(hwnd(hwnd), None) } } else { 0 };
+    let hkl = if tid != 0 { unsafe { GetKeyboardLayout(tid) } } else { unsafe { GetKeyboardLayout(0) } };
+    let hkl = if hkl.0 == 0 { unsafe { GetKeyboardLayout(0) } } else { hkl };
+    let langid: u16 = ((hkl.0 as u32) & 0xffff) as u16;
+    let mut buf = [0u16; 16];
+    let n = unsafe { GetLocaleInfoW(langid as u32, LOCALE_SISO639LANGNAME, Some(&mut buf)) };
+    if n == 0 {
+        return String::new();
+    }
+    text(&buf).to_uppercase()
+}
+
+/// Every installed keyboard layout: `(hkl, short code, display name)`.
+pub fn keyboard_layouts() -> Vec<(isize, String, String)> {
+    let mut hkls = [HKL::default(); 32];
+    let count = unsafe { GetKeyboardLayoutList(Some(&mut hkls)) }.max(0) as usize;
+    let mut out = Vec::with_capacity(count);
+    for hkl in hkls.into_iter().take(count) {
+        let langid: u16 = ((hkl.0 as u32) & 0xffff) as u16;
+        let mut buf = [0u16; 16];
+        let short = if unsafe { GetLocaleInfoW(langid as u32, LOCALE_SISO639LANGNAME, Some(&mut buf)) } != 0 {
+            text(&buf).to_uppercase()
+        } else {
+            format!("{langid:04X}")
+        };
+        let mut namebuf = [0u16; 128];
+        let name = if unsafe { GetLocaleInfoW(langid as u32, LOCALE_SLOCALIZEDDISPLAYNAME, Some(&mut namebuf)) } != 0 {
+            text(&namebuf)
+        } else {
+            short.clone()
+        };
+        out.push((hkl.0, short, name));
+    }
+    out
+}
+
+/// Switch the foreground window to `hkl`.
+pub fn set_keyboard_layout(hwnd: isize, hkl: isize) {
+    let target = if hwnd == 0 || !exists(hwnd) { foreground() } else { hwnd };
+    unsafe {
+        let _ = PostMessageW(hwnd(target), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
+    }
+}
+
 /// Does the program in front show a menu? `known` are the windows on the taskbar, which are none.
 pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
     let h = foreground();
