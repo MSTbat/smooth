@@ -30,6 +30,10 @@ pub enum Key {
     SwitchDone,
     /// A key pressed while the switcher is open.
     SwitchKey(u16),
+    /// Win+Space: open the language switcher, or cycle to the next layout.
+    Lang,
+    /// Win released after Win+Space: apply the chosen layout and close the switcher.
+    LangDone,
     VolumeUp,
     VolumeDown,
     Mute,
@@ -44,6 +48,8 @@ pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
+/// Win+Space opens Smooth's language switcher instead of the Windows flyout.
+pub static LANG: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -77,6 +83,8 @@ struct Machine {
     alt_kept: bool,
     /// Windows does not know that Win is down, see `On::deaf`.
     hidden: bool,
+    /// Space was pressed while Win was held, so releasing Win applies the picked layout.
+    lang: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
     eaten: [bool; 256],
@@ -95,6 +103,7 @@ impl Default for Machine {
             shift: false,
             alt_kept: false,
             hidden: false,
+            lang: false,
             down: [false; 256],
             eaten: [false; 256],
         }
@@ -114,6 +123,7 @@ struct On {
     volume: bool,
     clips: bool,
     notes: bool,
+    lang: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
@@ -145,6 +155,7 @@ impl Machine {
                 (self.win, self.used, self.hidden) = (false, true, false);
                 self.down[VK_LWIN.0 as usize] = false;
                 self.down[VK_RWIN.0 as usize] = false;
+                self.lang = false;
             }
         } else if self.win && !win {
             if h.win {
@@ -155,6 +166,7 @@ impl Machine {
                 self.win_async = false;
                 self.down[VK_LWIN.0 as usize] = false;
                 self.down[VK_RWIN.0 as usize] = false;
+                self.lang = false;
             }
         }
         self.alt &= h.alt;
@@ -199,6 +211,7 @@ impl Machine {
                         let with = self.alt || self.shift || self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
                         (self.win, self.win_async, self.used, self.with, self.kept, self.win_at) = (true, false, false, with, false, now);
                         self.hidden = on.deaf && (on.win || on.win_only);
+                        self.lang = false;
                     }
                     if self.hidden {
                         self.win_at = now;
@@ -210,7 +223,11 @@ impl Machine {
                     if active && !self.used && (on.win || on.win_only || self.kept) {
                         // Again, for those who hold Win back and give it to Windows only after the other key.
                         out.mask = true;
-                        if !self.kept && !self.with {
+                        if self.lang {
+                            // Win+Space was used to pick a language: applying it replaces opening Start.
+                            self.lang = false;
+                            out.key = Some(Key::LangDone);
+                        } else if !self.kept && !self.with {
                             out.key = Some(Key::Win);
                         }
                     }
@@ -273,6 +290,13 @@ impl Machine {
             if !self.alt && !ctrl {
                 let k = match vk {
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
+                    // VK_SPACE: the Windows language flyout never gets to see it.
+                    0x20 if on.lang && !self.shift => {
+                        if down {
+                            self.lang = true;
+                        }
+                        Some(Key::Lang)
+                    }
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
@@ -289,7 +313,9 @@ impl Machine {
                 }
             }
             if down {
+                // Any other key gives Win back to Windows, so a pending language choice is dropped.
                 self.used = true;
+                self.lang = false;
             }
             if self.hidden {
                 self.win_at = now;
@@ -352,6 +378,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
+                    lang: LANG.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
@@ -436,7 +463,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, lang: true, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -459,7 +486,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, lang: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -535,6 +562,32 @@ mod tests {
         // With nothing to show here, it stays with Windows.
         let v = run(&mut Machine::default(), &On { notes: false, ..ALL }, &[(LWIN, true), (0x4E, true), (0x4E, false), (LWIN, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn win_space_picks_a_keyboard_layout_instead_of_the_windows_flyout() {
+        let no_win = Held { win: false, alt: false, shift: false, ctrl: false };
+        let on = On { lang: true, ..ALL };
+        let mut m = Machine::default();
+        assert_eq!(m.step(LWIN, true, &on, 0, false), Verdict::default());
+        m.agree(VK_SPACE.0, no_win, 110);
+        assert_eq!(m.step(VK_SPACE.0, true, &on, 110, false), Verdict { swallow: true, mask: true, key: Some(Key::Lang) });
+        // Pressing Space again cycles while Win stays held.
+        assert_eq!(m.step(VK_SPACE.0, false, &on, 120, false), Verdict { swallow: true, mask: false, key: None });
+        assert_eq!(m.step(VK_SPACE.0, true, &on, 130, false), Verdict { swallow: true, mask: true, key: Some(Key::Lang) });
+        assert_eq!(m.step(VK_SPACE.0, false, &on, 140, false), Verdict { swallow: true, mask: false, key: None });
+        // Releasing Win applies the chosen layout and never opens Start.
+        assert_eq!(m.step(LWIN, false, &on, 220, false), Verdict { swallow: false, mask: true, key: Some(Key::LangDone) });
+    }
+    #[test]
+    fn win_space_stays_with_windows_when_language_switching_is_off() {
+        let no_win = Held { win: false, alt: false, shift: false, ctrl: false };
+        let on = On { lang: false, ..ALL };
+        let mut m = Machine::default();
+        assert_eq!(m.step(LWIN, true, &on, 0, false), Verdict::default());
+        m.agree(VK_SPACE.0, no_win, 110);
+        assert_eq!(m.step(VK_SPACE.0, true, &on, 110, false), Verdict::default());
+        assert_eq!(m.step(VK_SPACE.0, false, &on, 120, false), Verdict::default());
+        assert_eq!(m.step(LWIN, false, &on, 220, false), Verdict::default());
     }
     #[test]
     fn what_was_copied() {

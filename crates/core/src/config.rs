@@ -94,6 +94,7 @@ impl Engine {
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
     Status,
+    Clock,
     Pill,
     Apps,
     Memory,
@@ -111,6 +112,7 @@ pub enum Island {
 impl Island {
     pub const ALL: &'static [Island] = &[
         Island::Status,
+        Island::Clock,
         Island::Pill,
         Island::Apps,
         Island::Memory,
@@ -400,7 +402,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Clock, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,

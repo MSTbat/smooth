@@ -38,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Tick {
     Minute,
     Second,
+    /// Look at the keyboard language of the foreground window (it can change without a foreground event).
+    Lang,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -359,6 +361,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.after(Tick::Lang, 250);
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -557,6 +560,18 @@ impl App {
                 self.screen_time();
                 self.st.kbd_lang = wins::keyboard_lang(0);
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
+            }
+            Tick::Lang => {
+                if self.visible && !self.game {
+                    // Windows does not say so when the layout changes inside the same window, so
+                    // check the language of the foreground window often enough for the bar to stay live.
+                    let lang = wins::keyboard_lang(0);
+                    if !lang.is_empty() && lang != self.st.kbd_lang {
+                        self.st.kbd_lang = lang;
+                        self.dirty |= topic::CLOCK;
+                    }
+                    self.after(Tick::Lang, 250);
+                }
             }
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
@@ -791,6 +806,9 @@ impl App {
                 self.screen_time();
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
+                if on {
+                    self.later(Tick::Lang, 0);
+                }
             }
             Ev::Power => {
                 if self.power() {
@@ -1328,6 +1346,7 @@ impl App {
         let alt_tab = !self.run.trial && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
+        keys::LANG.store(on && g.win_key, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);

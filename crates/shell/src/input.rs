@@ -1112,6 +1112,39 @@ impl App {
                     wins::activate(h);
                 }
             }
+            /// Win+Space: open the language switcher, or cycle to the next layout while it is open.
+            Key::Lang => {
+                let here = self.here();
+                let monitor = self.screen(here).map_or(0, |s| s.m.id);
+                if self.shown.menu.as_ref().is_some_and(|p| matches!(p.what, What::Menu(Menu::KeyboardLanguages))) {
+                    self.step(1);
+                } else {
+                    let from = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Status)).unwrap_or_default();
+                    self.open_menu(What::Menu(Menu::KeyboardLanguages), monitor, from.cx(), from.bottom());
+                }
+            }
+            /// Release of Win after Win+Space: apply the chosen layout and close the switcher.
+            Key::LangDone => {
+                if let Some((w, slot, p)) = self.focus.filter(|(_, s, _)| *s == Slot::Menu) {
+                    if let Some(n) = self.index(w) {
+                        let hkl = self.screens[n].spot(slot, p).and_then(|(s, _)| match &s.act {
+                            Act::SetKeyboardLayout(h) => Some(*h),
+                            _ => None,
+                        });
+                        if let Some(hkl) = hkl {
+                            let r = self.screens[n].spot(slot, p).map(|(_, r)| r).unwrap_or_default();
+                            self.act(Act::SetKeyboardLayout(hkl), At { monitor: self.screens[n].m.id, slot, from: r, x: r.x, y: r.bottom() });
+                        }
+                    }
+                } else {
+                    self.close_menu();
+                }
+                let lang = wins::keyboard_lang(0);
+                if lang != self.st.kbd_lang {
+                    self.st.kbd_lang = lang;
+                    self.dirty |= topic::CLOCK;
+                }
+            }
         }
     }
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
@@ -1252,7 +1285,7 @@ impl App {
                 self.last = (sx, sy);
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
-                let hit = self.screens[n].hit(&self.st, x, y);
+                let hit = self.drag_hit(n, x, y);
                 let on_pill = matches!(hit, Some((Slot::Bar(Island::Pill), _)));
                 if on_pill {
                     self.stop_drag_hover();
@@ -1268,10 +1301,41 @@ impl App {
                 self.cancel(Tick::Unhover);
             }
             None => {
-                self.stop_drag_hover();
-                self.after(Tick::Unhover, 350);
+                if self.soft && matches!(self.panel(), Some(What::Windows(_))) {
+                    // A drag can leave the window for a moment while crossing onto the preview
+                    // popover: give it a generous grace period before closing it.
+                    self.cancel(Tick::DragHover);
+                    self.drag_hover = None;
+                    self.later(Tick::Unhover, 700);
+                } else {
+                    self.stop_drag_hover();
+                    self.after(Tick::Unhover, 350);
+                }
             }
         }
+    }
+    /// What is under a dragged item. While a `What::Windows` popover is open its previews are
+    /// hit-tested too, so a dragged file can land on a specific window card.
+    fn drag_hit(&self, n: usize, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
+        let hit = self.screens[n].hit(&self.st, x, y);
+        if hit.is_some() || !self.panel().is_some_and(|p| matches!(p.what, What::Windows(_))) {
+            return hit;
+        }
+        let pop = self.screens[n].pop.as_ref()?;
+        let r = pop.rect;
+        if r.contains(x, y) {
+            pop.page.hit(x - r.x, y - r.y).map(|p| (Slot::Pop, Some(p)))
+        } else {
+            None
+        }
+    }
+    /// The vertical corridor between the apps island and its open window preview, in interface units.
+    fn drag_bridge(&self, n: usize) -> Option<Rect> {
+        let pop = self.screens[n].pop.as_ref()?;
+        let apps = self.screens[n].island(Island::Apps)?;
+        let (top, bottom) = if pop.rect.cy() < apps.cy() { (pop.rect.bottom(), apps.y) } else { (apps.bottom(), pop.rect.y) };
+        let (top, bottom) = (top.min(bottom), top.max(bottom));
+        Some(rect(pop.rect.x, top, pop.rect.w, (bottom - top).max(0.0)))
     }
     /// A dragged item is over an app button, or over a window thumbnail inside an open
     /// `What::Windows` popover (`Slot::Pop` / `Slot::Sheet`): start the hover countdown.
@@ -1299,14 +1363,17 @@ impl App {
         }
         self.cancel(Tick::DragHover);
         let had_preview = self.soft && matches!(self.panel(), Some(What::Windows(_)));
-        // Crossing from the app icon onto its preview popover must not close the popover.
+        // Crossing from the app icon onto its preview popover, through the narrow corridor
+        // between them, must not close the popover.
         if had_preview && !is_window && target.is_none() {
             let in_gap = self.screens[n].nest(&self.st).is_some_and(|r| r.contains(self.last.0 as f32, self.last.1 as f32));
-            if !in_gap {
+            let (lx, ly) = self.screens[n].desktop_point(self.last.0, self.last.1);
+            let in_bridge = self.drag_bridge(n).is_some_and(|r| r.contains(lx, ly));
+            if !in_gap && !in_bridge {
                 self.close(false);
             }
         }
-        let delay = if is_window { 380 } else { 450 };
+        let delay = if is_window { 350 } else { 450 };
         match target {
             Some(_) => {
                 self.drag_hover = target;

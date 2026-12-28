@@ -56,7 +56,8 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    // Home opens above the bubble it was clicked from; otherwise from its owner island.
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps)) || w == What::Home).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -384,6 +385,7 @@ impl App {
             Act::Set(f) => self.set(|c| f(c)),
             Act::SetKeyboardLayout(hkl) => {
                 wins::set_keyboard_layout(self.st.active, hkl);
+                self.close_menu();
             }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {

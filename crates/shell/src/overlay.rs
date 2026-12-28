@@ -49,12 +49,17 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
-/// Which island a panel grows out of, if it does.
-pub fn grows_from(st: &State, w: &What) -> Option<Island> {
+/// Which island a panel grows out of, if it does. `from`: the island it was opened from, when known.
+pub fn grows_from(st: &State, w: &What, from: Option<Island>) -> Option<Island> {
     if st.cfg.bar.floating_panels {
         None
     } else {
-        panel_owner(w)
+        match w {
+            // Home grows out of the pill, unless it was opened from another island (the clock or
+            // status bubble on the right): then it opens above that one instead.
+            What::Home if from.is_some_and(|i| i != Island::Pill) => None,
+            _ => panel_owner(w),
+        }
     }
 }
 
@@ -67,7 +72,8 @@ pub fn panel_owner(w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+    // Home floats above the bubble it was opened from (the pill grows into it, others anchor a popover).
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Home)
 }
 
 /// How much of the bar a screen shows.
@@ -474,7 +480,11 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| {
+            let from_island = self.bar.iter().find(|(_, s)| s.rect.contains(p.from.cx(), p.from.cy())).map(|(i, _)| *i);
+            let owner = grows_from(st, &p.what, from_island)?;
+            Some((owner, views::size(st, &sh, self.ctx, &p.what)))
+        });
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
@@ -757,6 +767,16 @@ impl Overlay {
         for r in resting {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+        }
+        // The corridor between the apps island and its open window preview accepts drags too,
+        // so a file being dragged onto a preview card does not leave the input window.
+        if let Some(pop) = self.pop.as_ref().filter(|p| matches!(p.what, What::Windows(_))) {
+            if let Some(apps) = self.island(Island::Apps) {
+                let (top, bottom) = if pop.rect.cy() < apps.cy() { (pop.rect.bottom(), apps.y) } else { (apps.bottom(), pop.rect.y) };
+                let (top, bottom) = (top.min(bottom), top.max(bottom));
+                let r = px(rect(pop.rect.x, top, pop.rect.w, (bottom - top).max(0.0)), k);
+                v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+            }
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
@@ -1148,8 +1168,9 @@ mod tests {
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
             for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
-                assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
+                assert_eq!(grows_from(&st, &what, None), (!floating).then_some(Island::Pill));
             }
+            assert_eq!(grows_from(&st, &What::Home, Some(Island::Clock)), None);
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
         }
