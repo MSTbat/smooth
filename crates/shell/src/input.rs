@@ -1119,12 +1119,18 @@ impl App {
                 if self.shown.menu.as_ref().is_some_and(|p| matches!(p.what, What::Menu(Menu::KeyboardLanguages))) {
                     self.step(1);
                 } else {
+                    // Remember whose window had the keyboard: a chosen layout switches it there.
+                    let front = wins::foreground();
+                    if front != 0 && !self.is_ours(front) {
+                        self.before = front;
+                    }
                     let from = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Status)).unwrap_or_default();
                     self.open_menu(What::Menu(Menu::KeyboardLanguages), monitor, from.cx(), from.bottom());
                 }
             }
             // Release of Win after Win+Space: apply the chosen layout and close the switcher.
             Key::LangDone => {
+                let mut applied = false;
                 if let Some((w, slot, p)) = self.focus.filter(|(_, s, _)| *s == Slot::Menu) {
                     if let Some(n) = self.index(w) {
                         let hkl = self.screens[n].spot(slot, p).and_then(|(s, _)| match &s.act {
@@ -1134,15 +1140,16 @@ impl App {
                         if let Some(hkl) = hkl {
                             let r = self.screens[n].spot(slot, p).map(|(_, r)| r).unwrap_or_default();
                             self.act(Act::SetKeyboardLayout(hkl), At { monitor: self.screens[n].m.id, slot, from: r, x: r.x, y: r.bottom() });
+                            applied = true;
                         }
                     }
                 } else {
                     self.close_menu();
                 }
-                let lang = wins::keyboard_lang(0);
-                if lang != self.st.kbd_lang {
-                    self.st.kbd_lang = lang;
-                    self.dirty |= topic::CLOCK;
+                // No layout was chosen: give the keyboard back to whatever had it before.
+                let target = self.target_window();
+                if !applied && target != 0 && self.screens.iter().any(|s| s.input == wins::foreground()) {
+                    wins::activate(target);
                 }
             }
         }

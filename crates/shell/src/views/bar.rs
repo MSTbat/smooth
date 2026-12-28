@@ -69,6 +69,16 @@ pub fn pill_height(st: &State) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
+    // The music pill washes its bubble in the colour of the cover, softly and only while it plays.
+    let album = if i == Island::Pill && st.pill() == Pill::Media { media_tint(st) } else { None };
+    if let Some(album) = album {
+        let a = ui.p.area();
+        let round = (a.h / 2.0).min(24.0);
+        let wash = |t: f32| album.alpha(if c.dark { 0.30 } else { 0.22 } * t);
+        ui.p.fill_gradient(a, round, &[(0.0, wash(1.0)), (1.0, wash(0.68))], false);
+        let rim = album.mix(c.rim, 0.30).alpha(if c.dark { 0.44 } else { 0.36 });
+        ui.p.stroke(a, round, 1.0, rim);
+    }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
@@ -550,9 +560,13 @@ pub fn greeting(st: &State) -> String {
         format!("{hello}, {name}")
     }
 }
+/// The album cover colour, when Smooth paints the music pill with it.
+pub fn media_tint(st: &State) -> Option<Color> {
+    st.cfg.look.album_colour.then_some(st.cover.as_ref().and_then(|c| c.2)).flatten()
+}
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
-    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
+    media_tint(st).unwrap_or(st.pal.accent)
 }
 
 /// Where the picture of a screenshot sits in the pill.
@@ -600,6 +614,12 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
+            // Title and artist harmonise with the cover while staying crisp on dark and light glass.
+            let tint = media_tint(st);
+            let (title_col, artist_col) = match tint {
+                Some(album) => (c.text.mix(album, 0.30).alpha(c.text.a), c.dim.mix(album, 0.40).alpha(c.dim.a)),
+                None => (c.text, c.dim),
+            };
             f.gap(8.0);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
@@ -614,14 +634,14 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
-                let style = Ui::style(13.0, 600, c.text, Align::Left);
+                let style = Ui::style(13.0, 600, title_col, Align::Left);
                 if full > r.w && st.cfg.look.marquee && st.look.animations {
                     ui.out.marquee = Some((title, t.title.clone(), style));
                 } else {
                     ui.p.text(&t.title, title, style);
                 }
                 if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
+                    ui.text(&t.artist, a, 11.5, 400, artist_col);
                 }
             });
             f.gap(14.0);
@@ -794,5 +814,23 @@ mod tests {
         assert_eq!(super::spaced("482913"), "482 913");
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
+    }
+
+    #[test]
+    fn the_cover_tint_colours_the_music_pill_when_wanted() {
+        use super::*;
+        use smooth_compose::painter::Bitmap;
+        use smooth_platform::image::Pixels;
+        use std::sync::Arc;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        assert_eq!(media_tint(&st), None);
+        st.cfg.look.album_colour = true;
+        let tint = Color::rgb(0xff0000);
+        st.cover = Some((Arc::new(Pixels { w: 1, h: 1, bgra: vec![255, 0, 0, 255] }), Bitmap::new(1, 1, vec![255, 0, 0, 255]), Some(tint)));
+        assert_eq!(media_tint(&st), Some(tint));
+        assert_eq!(music_color(&st), tint);
+        st.cfg.look.album_colour = false;
+        assert_eq!(media_tint(&st), None);
     }
 }

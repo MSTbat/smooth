@@ -58,6 +58,9 @@ pub fn grows_from(st: &State, w: &What, from: Option<Island>) -> Option<Island> 
             // Home grows out of the pill, unless it was opened from another island (the clock or
             // status bubble on the right): then it opens above that one instead.
             What::Home if from.is_some_and(|i| i != Island::Pill) => None,
+            // Start grows out of the pill when a key opens it; clicked in the apps island, it
+            // opens above the Start icon instead.
+            What::Start if from == Some(Island::Apps) => None,
             _ => panel_owner(w),
         }
     }
@@ -72,8 +75,9 @@ pub fn panel_owner(w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    // Home floats above the bubble it was opened from (the pill grows into it, others anchor a popover).
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Home)
+    // Home opened from the pill grows into it; opened from another bubble (the clock on the
+    // right), it anchors above the bubble that was clicked.
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
 }
 
 /// How much of the bar a screen shows.
@@ -1173,6 +1177,8 @@ mod tests {
             assert_eq!(grows_from(&st, &What::Home, Some(Island::Clock)), None);
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main), None), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github), None), None);
+            assert_eq!(grows_from(&st, &What::Start, Some(Island::Apps)), None);
+            assert_eq!(grows_from(&st, &What::Home, Some(Island::Pill)), Some(Island::Pill));
         }
     }
     #[test]

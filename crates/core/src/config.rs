@@ -126,9 +126,9 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps | Island::Status | Island::Clock)
     }
 }
 
@@ -518,6 +518,12 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        // Saved orders from before the clock had a bubble of its own do not list it: put it right
+        // after the status bubble (or at the end), so the date and time cannot quietly disappear.
+        if !self.bar.order.contains(&Island::Clock) {
+            let at = self.bar.order.iter().position(|i| *i == Island::Status).map_or(self.bar.order.len(), |i| i + 1);
+            self.bar.order.insert(at.min(self.bar.order.len()), Island::Clock);
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -582,6 +588,14 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn an_existing_order_keeps_the_clock_island() {
+        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        assert_eq!(c.bar.order, [Island::Status, Island::Clock, Island::Pill, Island::Apps]);
+        let c = Config::parse("[bar]\norder = [\"cpu\", \"status\"]");
+        assert_eq!(c.bar.order, [Island::Cpu, Island::Pill, Island::Status, Island::Clock, Island::Apps]);
+        assert!(Island::Clock.fixed());
     }
     #[test]
     fn languages_round_trip() {

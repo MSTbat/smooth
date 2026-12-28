@@ -57,7 +57,8 @@ impl App {
                     self.close(true)
                 } else {
                     // Home opens above the bubble it was clicked from; otherwise from its owner island.
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps)) || w == What::Home).then_some(at.from);
+                    // The Start button in the apps island opens the menu above itself, not out of the pill.
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Start | What::Home)).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -384,8 +385,19 @@ impl App {
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::SetKeyboardLayout(hkl) => {
-                wins::set_keyboard_layout(self.st.active, hkl);
+                // Switch the window that had the keyboard before a panel of ours took it, not the
+                // panel itself: clicking a layout row changes that window's layout.
+                let target = self.target_window();
                 self.close_menu();
+                if target != 0 {
+                    wins::activate(target);
+                }
+                let short = wins::keyboard_layouts().into_iter().find(|(h, _, _)| *h == hkl).map(|(_, short, _)| short).unwrap_or_default();
+                if !short.is_empty() && short != self.st.kbd_lang {
+                    self.st.kbd_lang = short;
+                    self.dirty |= topic::CLOCK;
+                }
+                wins::set_keyboard_layout(target, hkl);
             }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {

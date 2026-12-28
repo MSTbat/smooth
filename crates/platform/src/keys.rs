@@ -220,12 +220,13 @@ impl Machine {
                 } else if !self.down[VK_LWIN.0 as usize] && !self.down[VK_RWIN.0 as usize] {
                     self.win_async = false;
                     let active = std::mem::replace(&mut self.win, false);
+                    // A language choice only lasts as long as Win is held; never carry it into the next press.
+                    let lang = std::mem::replace(&mut self.lang, false);
                     if active && !self.used && (on.win || on.win_only || self.kept) {
                         // Again, for those who hold Win back and give it to Windows only after the other key.
                         out.mask = true;
-                        if self.lang {
+                        if lang {
                             // Win+Space was used to pick a language: applying it replaces opening Start.
-                            self.lang = false;
                             out.key = Some(Key::LangDone);
                         } else if !self.kept && !self.with {
                             out.key = Some(Key::Win);
@@ -588,6 +589,39 @@ mod tests {
         assert_eq!(m.step(VK_SPACE.0, true, &on, 110, false), Verdict::default());
         assert_eq!(m.step(VK_SPACE.0, false, &on, 120, false), Verdict::default());
         assert_eq!(m.step(LWIN, false, &on, 220, false), Verdict::default());
+    }
+    #[test]
+    fn either_win_key_alone_opens_start() {
+        for win in [LWIN, VK_RWIN.0] {
+            let v = run(&mut Machine::default(), &ALL, &[(win, true), (win, false)]);
+            assert_eq!(v[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) }, "a press of {win:?} alone");
+            assert!(v.iter().all(|v| !v.swallow));
+        }
+    }
+    #[test]
+    fn a_used_flag_does_not_outlive_its_press() {
+        // Win+E stays with Windows, but the next press of Win alone is Smooth's Start again.
+        let mut m = Machine::default();
+        let v = run(&mut m, &ALL, &[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)]);
+        assert_eq!(v[3].key, None);
+        assert_eq!(m.step(LWIN, true, &ALL, 0, false), Verdict::default());
+        assert_eq!(m.step(LWIN, false, &ALL, 100, false), Verdict { swallow: false, mask: true, key: Some(Key::Win) });
+    }
+    #[test]
+    fn lone_win_after_lang_switching_still_opens_start() {
+        let no_win = Held { win: false, alt: false, shift: false, ctrl: false };
+        let on = On { lang: true, ..ALL };
+        for win in [LWIN, VK_RWIN.0] {
+            let mut m = Machine::default();
+            assert_eq!(m.step(win, true, &on, 0, false), Verdict::default());
+            m.agree(VK_SPACE.0, no_win, 110);
+            assert_eq!(m.step(VK_SPACE.0, true, &on, 110, false), Verdict { swallow: true, mask: true, key: Some(Key::Lang) });
+            assert_eq!(m.step(VK_SPACE.0, false, &on, 120, false), Verdict { swallow: true, mask: false, key: None });
+            assert_eq!(m.step(win, false, &on, 220, false), Verdict { swallow: false, mask: true, key: Some(Key::LangDone) });
+            // The next press of Win on its own opens Smooth's Start, not a left-over language choice.
+            assert_eq!(m.step(win, true, &on, 500, false), Verdict::default());
+            assert_eq!(m.step(win, false, &on, 600, false), Verdict { swallow: false, mask: true, key: Some(Key::Win) });
+        }
     }
     #[test]
     fn what_was_copied() {

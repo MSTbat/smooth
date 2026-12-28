@@ -213,8 +213,15 @@ pub fn keyboard_layouts() -> Vec<(isize, String, String)> {
 /// Switch the foreground window to `hkl`.
 pub fn set_keyboard_layout(window: isize, hkl: isize) {
     let h = if window == 0 || !exists(window) { foreground() } else { window };
+    if h == 0 {
+        return;
+    }
+    let w = hwnd(h);
     unsafe {
-        let _ = PostMessageW(Some(hwnd(h)), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
+        // Most windows take the plain request; others only pass it on with the forward flag.
+        if PostMessageW(Some(w), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl)).is_err() {
+            let _ = PostMessageW(Some(w), WM_INPUTLANGCHANGEREQUEST, WPARAM(0x0002), LPARAM(hkl));
+        }
     }
 }
 

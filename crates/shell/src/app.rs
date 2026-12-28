@@ -558,14 +558,14 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
-                self.st.kbd_lang = wins::keyboard_lang(0);
+                self.st.kbd_lang = wins::keyboard_lang(self.language_window());
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Lang => {
                 if self.visible && !self.game {
                     // Windows does not say so when the layout changes inside the same window, so
                     // check the language of the foreground window often enough for the bar to stay live.
-                    let lang = wins::keyboard_lang(0);
+                    let lang = wins::keyboard_lang(self.language_window());
                     if !lang.is_empty() && lang != self.st.kbd_lang {
                         self.st.kbd_lang = lang;
                         self.dirty |= topic::CLOCK;
@@ -1009,7 +1009,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
-                let lang = wins::keyboard_lang(0);
+                let lang = wins::keyboard_lang(self.language_window());
                 if lang != self.st.kbd_lang {
                     self.st.kbd_lang = lang;
                     self.dirty |= topic::CLOCK;
@@ -2307,6 +2307,29 @@ impl App {
     /// Whose keyboard it was before a panel took it, or 0.
     pub fn before(&self) -> isize {
         self.before
+    }
+    /// Is a window one of ours: a bar, an input window, or the message host.
+    pub fn is_ours(&self, h: isize) -> bool {
+        h != 0 && (h == self.host || self.screens.iter().any(|s| s.input == h || s.show == h))
+    }
+    /// The window whose keyboard a choice changes: the last one in front that was not ours.
+    pub fn target_window(&self) -> isize {
+        if self.before != 0 && !self.is_ours(self.before) && wins::exists(self.before) {
+            return self.before;
+        }
+        if self.st.active != 0 && !self.is_ours(self.st.active) && wins::exists(self.st.active) {
+            return self.st.active;
+        }
+        0
+    }
+    /// The window whose keyboard language the bar shows: the foreground window, unless that is ours.
+    pub fn language_window(&self) -> isize {
+        let front = wins::foreground();
+        if front != 0 && !self.is_ours(front) {
+            front
+        } else {
+            self.target_window()
+        }
     }
 }
 
