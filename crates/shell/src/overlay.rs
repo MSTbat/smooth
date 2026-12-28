@@ -1178,7 +1178,7 @@ mod tests {
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main), None), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github), None), None);
             assert_eq!(grows_from(&st, &What::Start, Some(Island::Apps)), None);
-            assert_eq!(grows_from(&st, &What::Home, Some(Island::Pill)), Some(Island::Pill));
+            assert_eq!(grows_from(&st, &What::Home, Some(Island::Pill)), (!floating).then_some(Island::Pill));
         }
     }
     #[test]
