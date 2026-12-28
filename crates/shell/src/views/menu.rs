@@ -4,10 +4,10 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
-use smooth_platform::wins;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
+use smooth_platform::wins;
 
 struct Item {
     glyph: char,

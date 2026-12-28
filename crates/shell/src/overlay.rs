@@ -447,11 +447,9 @@ impl Overlay {
                 t.SetIsVisible(true)?;
             }
         }
-        if let Some(l) = &self.strip_line {
-            if show_line {
-                l.SetBrush(&line)?;
-                l.SetIsVisible(true)?;
-            }
+        if let Some(l) = self.strip_line.as_ref().filter(|_| show_line) {
+            l.SetBrush(&line)?;
+            l.SetIsVisible(true)?;
         }
         Ok(())
     }

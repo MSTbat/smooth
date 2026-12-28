@@ -1279,15 +1279,13 @@ impl App {
         let m_id = self.screens[n].m.id;
         let target = match hit {
             Some((Slot::Bar(Island::Apps), Some(place))) => self.drag_target(n, place),
-            Some((slot, Some(place))) if matches!(slot, Slot::Pop | Slot::Sheet) => {
-                self.screens[n].spot(slot, place).and_then(|(s, r)| {
-                    let act = match &s.act {
-                        Act::Window(h) => DragAct::Window(*h),
-                        _ => return None,
-                    };
-                    Some(DragHover { monitor: m_id, from: r, act })
-                })
-            }
+            Some((slot, Some(place))) if matches!(slot, Slot::Pop | Slot::Sheet) => self.screens[n].spot(slot, place).and_then(|(s, r)| {
+                let act = match &s.act {
+                    Act::Window(h) => DragAct::Window(*h),
+                    _ => return None,
+                };
+                Some(DragHover { monitor: m_id, from: r, act })
+            }),
             _ => None,
         };
         let is_window = matches!(target, Some(DragHover { act: DragAct::Window(_), .. }));

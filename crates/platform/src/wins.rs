@@ -10,16 +10,16 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME, LOCALE_SLOCALIZEDDISPLAYNAME};
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
-use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME, LOCALE_SLOCALIZEDDISPLAYNAME};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -181,11 +181,11 @@ pub fn foreground() -> isize {
 
 /// The keyboard language of the window that owns the foreground thread ("EN", "FA", …).
 pub fn keyboard_lang(hwnd: isize) -> String {
-    let hwnd = if hwnd == 0 { foreground() } else { hwnd };
-    let tid = if hwnd != 0 && exists(hwnd) { unsafe { GetWindowThreadProcessId(hwnd(hwnd), None) } } else { 0 };
+    let h = if hwnd == 0 { foreground() } else { hwnd };
+    let tid = if h != 0 && exists(h) { unsafe { GetWindowThreadProcessId(hwnd(h), None) } } else { 0 };
     let hkl = if tid != 0 { unsafe { GetKeyboardLayout(tid) } } else { unsafe { GetKeyboardLayout(0) } };
-    let hkl = if hkl.0 == 0 { unsafe { GetKeyboardLayout(0) } } else { hkl };
-    let langid: u16 = ((hkl.0 as u32) & 0xffff) as u16;
+    let hkl = if hkl.0.is_null() { unsafe { GetKeyboardLayout(0) } } else { hkl };
+    let langid = hkl.0 as usize as u16;
     let mut buf = [0u16; 16];
     let n = unsafe { GetLocaleInfoW(langid as u32, LOCALE_SISO639LANGNAME, Some(&mut buf)) };
     if n == 0 {
@@ -200,29 +200,21 @@ pub fn keyboard_layouts() -> Vec<(isize, String, String)> {
     let count = unsafe { GetKeyboardLayoutList(Some(&mut hkls)) }.max(0) as usize;
     let mut out = Vec::with_capacity(count);
     for hkl in hkls.into_iter().take(count) {
-        let langid: u16 = ((hkl.0 as u32) & 0xffff) as u16;
+        let langid = hkl.0 as usize as u16;
         let mut buf = [0u16; 16];
-        let short = if unsafe { GetLocaleInfoW(langid as u32, LOCALE_SISO639LANGNAME, Some(&mut buf)) } != 0 {
-            text(&buf).to_uppercase()
-        } else {
-            format!("{langid:04X}")
-        };
+        let short = if unsafe { GetLocaleInfoW(langid as u32, LOCALE_SISO639LANGNAME, Some(&mut buf)) } != 0 { text(&buf).to_uppercase() } else { format!("{langid:04X}") };
         let mut namebuf = [0u16; 128];
-        let name = if unsafe { GetLocaleInfoW(langid as u32, LOCALE_SLOCALIZEDDISPLAYNAME, Some(&mut namebuf)) } != 0 {
-            text(&namebuf)
-        } else {
-            short.clone()
-        };
-        out.push((hkl.0, short, name));
+        let name = if unsafe { GetLocaleInfoW(langid as u32, LOCALE_SLOCALIZEDDISPLAYNAME, Some(&mut namebuf)) } != 0 { text(&namebuf) } else { short.clone() };
+        out.push((hkl.0 as isize, short, name));
     }
     out
 }
 
 /// Switch the foreground window to `hkl`.
 pub fn set_keyboard_layout(hwnd: isize, hkl: isize) {
-    let target = if hwnd == 0 || !exists(hwnd) { foreground() } else { hwnd };
+    let h = if hwnd == 0 || !exists(hwnd) { foreground() } else { hwnd };
     unsafe {
-        let _ = PostMessageW(hwnd(target), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
+        let _ = PostMessageW(hwnd(h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl));
     }
 }
 
