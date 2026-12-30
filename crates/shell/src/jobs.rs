@@ -137,6 +137,8 @@ pub enum Msg {
     Kept(Result<(), String>),
     /// Settings from such a file; `None` if there are none in it.
     Loaded(Option<Box<Config>>),
+    /// Settings read back from a file the user chose, or why that did not work.
+    Restored(Result<Box<Config>, String>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -833,7 +835,7 @@ pub fn keep_settings(link: &Link, cfg: Config) {
     let link = link.clone();
     thread("settings", move || {
         if let Some(p) = crate::pick::settings(true) {
-            link.send(Msg::Kept(cfg.save(Path::new(&p)).map_err(|e| e.to_string())));
+            link.send(Msg::Kept(cfg.save(&p).map_err(|e| e.to_string())));
         }
     });
 }
@@ -844,6 +846,21 @@ pub fn load_settings(link: &Link) {
         if let Some(p) = crate::pick::settings(false) {
             link.send(Msg::Loaded(std::fs::read_to_string(p).ok().and_then(|t| Config::given(&t)).map(Box::new)));
         }
+    });
+}
+/// Read settings back from a file the user saved, after checking that it is a TOML table with settings of ours.
+pub fn restore_settings(link: &Link) {
+    let link = link.clone();
+    thread("settings", move || {
+        let Some(p) = crate::pick::settings(false) else { return };
+        let result: Result<Box<Config>, String> = match std::fs::read_to_string(&p) {
+            Err(e) => Err(e.to_string()),
+            Ok(text) => match Config::given(&text) {
+                Some(cfg) => Ok(Box::new(cfg)),
+                None => Err(tr("This file does not hold settings of Smooth").to_string()),
+            },
+        };
+        link.send(Msg::Restored(result));
     });
 }
 

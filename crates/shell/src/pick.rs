@@ -35,9 +35,8 @@ pub fn program() -> Option<String> {
     ask(&FileOpenDialog, tr("Programs"), w!("*.exe"), PCWSTR::null())
 }
 /// A file with settings, to write into or to read from.
-pub fn settings(save: bool) -> Option<String> {
-    let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };
-    ask(kind, tr("Settings"), w!("*.toml"), suggest)
+pub fn settings(save: bool) -> Option<std::path::PathBuf> {
+    if save { smooth_platform::dialog::save_settings() } else { smooth_platform::dialog::open_settings() }
 }
 
 /// Where the pointer is while a colour is being picked: x above, y below.

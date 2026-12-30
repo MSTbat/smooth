@@ -1950,6 +1950,17 @@ impl App {
                 });
                 self.say(tr("The settings are loaded"), "");
             }
+            Msg::Restored(Ok(new)) => {
+                // Which programs start is not for a file to say that may come from somebody else.
+                self.set(|c| {
+                    let general = smooth_core::config::General { welcomed: c.general.welcomed, ..new.general.clone() };
+                    *c = Config { general, tools: std::mem::take(&mut c.tools), ..*new };
+                });
+                self.save_now();
+                self.restyle();
+                self.say(tr("The settings are restored"), "");
+            }
+            Msg::Restored(Err(e)) => self.say(tr("That did not work"), &e),
             Msg::Picked(p) => self.picked(p),
             Msg::Drives(d) => {
                 if self.st.drives != d {

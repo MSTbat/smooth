@@ -728,6 +728,14 @@ impl App {
                 self.close(false);
                 jobs::load_settings(&self.link);
             }
+            Act::ExportSettings => {
+                self.close(false);
+                jobs::keep_settings(&self.link, self.st.cfg.clone());
+            }
+            Act::RestoreSettings => {
+                self.close(false);
+                jobs::restore_settings(&self.link);
+            }
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {

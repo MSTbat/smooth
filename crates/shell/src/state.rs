@@ -392,6 +392,10 @@ pub enum Act {
     ChooseTool(Tool),
     KeepSettings,
     LoadSettings,
+    /// Save the settings to a file chosen in the Windows save dialog.
+    ExportSettings,
+    /// Take the settings from a file chosen in the Windows open dialog.
+    RestoreSettings,
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,

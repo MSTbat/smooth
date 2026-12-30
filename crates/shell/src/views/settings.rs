@@ -1390,6 +1390,9 @@ fn about(l: &mut List) {
     }
     l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
+    l.section(tr("Settings backup"));
+    l.button(tr("Export settings"), tr("Save your current settings to a file"), tr("Export"), Act::ExportSettings);
+    l.button(tr("Restore settings"), tr("Load settings from a file you saved"), tr("Restore"), Act::RestoreSettings);
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
 }
 

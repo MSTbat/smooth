@@ -1915,6 +1915,20 @@ mod tests {
         assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
     }
     #[test]
+    fn a_backup_file_keeps_what_was_chosen() {
+        let mut c = Config::default();
+        c.bar.backing = Backing::Always;
+        c.bar.backing_style = BackingStyle::Acrylic;
+        c.look.album_colour = false;
+        let text = c.text().unwrap();
+        let table: toml::Table = text.parse().unwrap();
+        assert_eq!(table.get("bar").and_then(|b| b.get("backing_style")).and_then(|v| v.as_str()), Some("acrylic"));
+        assert_eq!(table.get("look").and_then(|l| l.get("album_colour")).and_then(|v| v.as_bool()), Some(false));
+        let back = Config::parse(&text);
+        assert_eq!((back.bar.backing_style, back.look.album_colour), (BackingStyle::Acrylic, false));
+        assert_eq!(back, c);
+    }
+    #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
